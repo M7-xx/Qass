@@ -5,6 +5,10 @@
   </picture>
 </p>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/Made%20with%20%E2%9D%A4%EF%B8%8F%20by-M7--xx-22201D?style=for-the-badge&logo=github&logoColor=white" alt="Made with love by M7-xx">
+</p>
+
 <h3 align="center">The quick video editor for clips you actually share.</h3>
 
 <p align="center">
@@ -13,15 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/M7-xx/Qass/releases/latest/download/Qass.exe"><img src="https://img.shields.io/badge/Download%20for%20Windows-4F8CFF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/github/v/release/M7-xx/Qass?style=flat-square&color=4F8CFF&label=version" alt="Latest version">
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-5B5650?style=flat-square" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/license-MIT-5B5650?style=flat-square" alt="License: MIT">
-  <img src="https://img.shields.io/badge/made%20with-AI-857F78?style=flat-square" alt="Made with AI">
-  <img src="https://img.shields.io/badge/made%20with%20%E2%9D%A4%EF%B8%8F%20by-M7--xx-22201D?style=flat-square" alt="Made with love by M7-xx">
+  <a href="https://github.com/M7-xx/Qass/releases/latest/download/Qass.exe"><img src="https://img.shields.io/badge/Download-Windows%2010%20%7C%2011-4F8CFF?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <img src="https://img.shields.io/badge/made%20with-AI-857F78?style=for-the-badge" alt="Made with AI">
 </p>
 
 <p align="center">
