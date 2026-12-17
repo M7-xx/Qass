@@ -276,10 +276,6 @@ python tools\build.py store  :: folder build for the Store package
 
 </details>
 
-## صُنع بالذكاء الاصطناعي
-
-صمّم M7-xx تطبيق Qass وبناه بمساعدة الذكاء الاصطناعي.
-
 ## الرخصة
 
 [MIT](../LICENSE). ويجي Qass مع FFmpeg ومكتبات مفتوحة المصدر ثانية، كل وحدة برخصتها، وتلقاها في [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

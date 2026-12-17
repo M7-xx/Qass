@@ -285,10 +285,6 @@ To release, raise `__version__` in `qass/__init__.py`, add its section to [`CHAN
 
 </details>
 
-## Made with AI
-
-Qass was designed and built by M7-xx with the help of AI.
-
 ## License
 
 [MIT](LICENSE). Qass ships with FFmpeg and other open-source libraries under their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
