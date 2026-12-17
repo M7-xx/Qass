@@ -25,6 +25,12 @@ FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project. Qass
 | [Pillow](https://python-pillow.org) | images | MIT-CMU |
 | [sounddevice](https://github.com/spatialaudio/python-sounddevice) (with PortAudio) | sound in the preview | MIT |
 | [websocket-client](https://github.com/websocket-client/websocket-client) | Streamable sharing | Apache 2.0 |
+| [arabic-reshaper](https://github.com/mpcabd/python-arabic-reshaper) | joining Arabic letters in the Text tool | MIT |
+| [python-bidi](https://github.com/MeirKriheli/python-bidi) | right-to-left order in the Text tool | LGPL-3.0 |
 | [darkdetect](https://github.com/albertosottile/darkdetect) | used by CustomTkinter | BSD-3-Clause |
+
+## Icons
+
+The interface icons are from [Lucide](https://lucide.dev) (ISC License), redrawn as PNG files in `assets/ui`. Copyright (c) 2026 Lucide Icons and Contributors. Parts of Lucide come from Feather, Copyright (c) 2013-present Cole Bemis (MIT).
 
 The full license texts come with each library, and are included in the `_internal` folder of the Store version.

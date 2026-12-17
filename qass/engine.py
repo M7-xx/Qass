@@ -33,7 +33,7 @@ class FFmpegError(Exception):
 
 @dataclass
 class ExportOptions:
-    resolution: int = 0          # 0 = original, else max short side (1080/720/480)
+    resolution: int = 0          # 0 = original, else the short side (2160/1440/1080/720/480)
     quality: str = "high"        # high | balanced | small | discord
     encoder: str = "libx264"     # libx264 (CPU) or a GPU encoder from gpu_encoders()
 
@@ -56,9 +56,8 @@ class ExportOptions:
         r = self.effective_resolution(duration)
         if not r:
             return None
-        # limit the short side to r, never upscale, keep even dimensions
-        return (f"scale=w='if(gte(iw,ih),-2,min(iw,{r}))':"
-                f"h='if(gte(iw,ih),min(ih,{r}),-2)'")
+        # short side becomes r (up or down), even dimensions
+        return f"scale=w='if(gte(iw,ih),-2,{r})':h='if(gte(iw,ih),{r},-2)':flags=lanczos"
 
     def video_args(self, duration):
         enc = self.encoder
@@ -154,7 +153,7 @@ def estimate_size(out_dur, width, height, src_kbps, opts, copy=False, audio=True
     else:
         r = opts.effective_resolution(out_dur)
         short = min(width, height) or 1080
-        scale = 1.0 if not r or short <= r else (r / short) ** 2
+        scale = 1.0 if not r else (r / short) ** 2
         factor = {"high": 0.9, "balanced": 0.5, "small": 0.28}.get(opts.quality, 0.9)
         src_video = (src_kbps - 160) if src_kbps > 400 else width * height * 30 * 0.1 / 1000
         kbps = max(150.0, src_video * factor * scale) + (192 if audio else 0)
@@ -179,7 +178,39 @@ def fmt_time(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:04.1f}" if h else f"{m}:{s:04.1f}"
 
 
+_probe_cache = {}
+
+
+def _file_key(path):
+    try:
+        st = os.stat(path)
+        return (os.path.abspath(path), st.st_size, st.st_mtime)
+    except OSError:
+        return None
+
+
 def probe(path: str) -> VideoInfo:
+    """File details. Cached per file version, so reopening (theme switch...) is instant."""
+    key = _file_key(path)
+    if key and key in _probe_cache:
+        return _probe_cache[key]
+    info = _probe(path)
+    if key:
+        _probe_cache[key] = info
+    return info
+
+
+def media_duration(path: str) -> float:
+    """Length of any audio or video file in seconds (0 if unknown)."""
+    r = subprocess.run([FFMPEG, "-hide_banner", "-i", path], capture_output=True,
+                       stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr.decode("utf-8", "replace"))
+    if not m or not re.search(r"Stream #\d+:\d+.*?: Audio:", r.stderr.decode("utf-8", "replace")):
+        raise FFmpegError("This file has no sound Qass can read.")
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+
+
+def _probe(path: str) -> VideoInfo:
     r = subprocess.run([FFMPEG, "-hide_banner", "-i", path], capture_output=True, stdin=subprocess.DEVNULL,
                        creationflags=_NO_WINDOW)
     text = r.stderr.decode("utf-8", "replace")
@@ -223,6 +254,34 @@ def grab_frame(path: str, t: float, max_width: int | None = None) -> Image.Image
     if not r.stdout:
         raise FFmpegError("Couldn't read a frame at that point.")
     return Image.open(io.BytesIO(r.stdout)).convert("RGB")
+
+
+_strip_cache = {}
+
+
+def filmstrip(path: str, duration: float, count: int = 24, height: int = 72):
+    """count small frames spread over the video, for the timeline. One FFmpeg run. Cached."""
+    key = (_file_key(path), count, height)
+    if key[0] and key in _strip_cache:
+        return list(_strip_cache[key])
+    frames = _filmstrip(path, duration, count, height)
+    if key[0] and frames:
+        _strip_cache[key] = frames
+    return list(frames)
+
+
+def _filmstrip(path, duration, count, height):
+    w = int(height * 16 / 9) // 2 * 2
+    count = max(1, count)
+    rate = count / max(0.1, duration)
+    args = [FFMPEG, "-v", "error", "-skip_frame", "nokey", "-i", path, "-an", "-sn",
+            "-vf", f"fps={rate:.6f},scale={w}:{height}:force_original_aspect_ratio=increase,crop={w}:{height}",
+            "-frames:v", str(count), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    out = subprocess.run(args, capture_output=True, timeout=120, stdin=subprocess.DEVNULL,
+                         creationflags=_NO_WINDOW).stdout
+    size = w * height * 3
+    return [Image.frombytes("RGB", (w, height), out[i:i + size])
+            for i in range(0, len(out) - size + 1, size)]
 
 
 def _err_tail(f):
@@ -322,6 +381,31 @@ def extract_audio(src, dst, duration, bitrate=192, on_progress=None, cancel=None
     _run(["-i", src, "-vn", "-map", "0:a:0", *codec, dst], duration, on_progress, cancel)
 
 
+def transform_filter(rotate=0, hflip=False, vflip=False):
+    """FFmpeg filters for a clockwise rotation (0/90/180/270) then mirror flips."""
+    f = {90: ["transpose=1"], 180: ["hflip", "vflip"], 270: ["transpose=2"]}.get(rotate % 360, [])
+    if hflip:
+        f.append("hflip")
+    if vflip:
+        f.append("vflip")
+    return ",".join(f) or None
+
+
+def crop(src, dst, box, duration, has_audio=True, opts=DEFAULT, on_progress=None, cancel=None,
+         transform=None):
+    """Rotate/flip (transform filters), then crop to box = (x, y, w, h) in those pixels.
+    box None keeps the whole picture."""
+    filters = [transform]
+    if box is not None:
+        x, y, w, h = (max(0, int(round(v))) for v in box)
+        w, h = max(2, w - w % 2), max(2, h - h % 2)
+        x, y = x - x % 2, y - y % 2
+        filters.append(f"crop={w}:{h}:{x}:{y}")
+    audio = ["-map", "0:a:0?", *opts.audio_args()] if has_audio else ["-an"]
+    _run(["-i", src, "-map", "0:v:0", *_vf(*filters, opts.scale_filter(duration)),
+          *opts.video_args(duration), *audio, *MP4_FLAGS, dst], duration, on_progress, cancel)
+
+
 def _atempo(factor):
     parts = []
     while factor > 2.0:
@@ -335,7 +419,10 @@ def _atempo(factor):
 
 
 def change_speed(src, dst, duration, factor, keep_audio=True, has_audio=True,
-                 opts=DEFAULT, on_progress=None, cancel=None):
+                 opts=DEFAULT, on_progress=None, cancel=None, reverse=False, frame_size=None, fps=30.0):
+    if reverse:
+        return reverse_video(src, dst, duration, factor, keep_audio and has_audio, opts,
+                             on_progress, cancel, frame_size, fps)
     out_len = duration / factor
     args = ["-i", src, *_vf(f"setpts=PTS/{factor}", opts.scale_filter(out_len)),
             *opts.video_args(out_len)]
@@ -524,7 +611,7 @@ def merge(infos, dst, opts=DEFAULT, on_progress=None, cancel=None):
 
     W, H = infos[0].width, infos[0].height
     r = opts.effective_resolution(total)
-    if r and min(W, H) > r:                      # apply the resolution setting
+    if r and min(W, H) != r:                     # apply the resolution setting
         k = r / min(W, H)
         W, H = int(W * k), int(H * k)
     W, H = W // 2 * 2, H // 2 * 2
@@ -550,3 +637,146 @@ def merge(infos, dst, opts=DEFAULT, on_progress=None, cancel=None):
     _run([*inputs, "-filter_complex", ";".join(chains), "-map", "[v]", "-map", "[a]",
           *opts.video_args(total), *opts.audio_args(), *MP4_FLAGS, dst],
          total, on_progress, cancel)
+
+
+# ---------------------------------------------------------------- reverse, GIF, audio, text
+
+def reverse_video(src, dst, duration, factor=1.0, keep_audio=True, opts=DEFAULT,
+                  on_progress=None, cancel=None, frame_size=None, fps=30.0):
+    """Play backwards (optionally at another speed). FFmpeg's reverse filter keeps every
+    frame in memory, so the video is reversed in short pieces that are joined last-first."""
+    W, H = frame_size or (1920, 1080)
+    fps = fps if 1 <= fps <= 240 else 30.0
+    frame_bytes = W * H * 1.5
+    piece = max(0.5, min(4.0, 500e6 / (frame_bytes * fps)))     # about 500 MB of frames each
+    n = max(1, int(-(-duration // piece)))
+    piece = duration / n
+    out_piece = piece / factor
+    tmpdir = tempfile.mkdtemp(prefix="qass_rev_")
+    try:
+        files = []
+        for i in range(n):
+            a = i * piece
+            part = os.path.join(tmpdir, f"p{i:04d}.mp4")
+            vf = _vf("reverse", f"setpts=PTS/{factor}" if factor != 1 else None,
+                     opts.scale_filter(duration / factor))
+            args = ["-ss", f"{a:.3f}", "-t", f"{piece:.3f}", "-i", src, "-map", "0:v:0", *vf,
+                    *opts.video_args(duration / factor), "-r", f"{fps:.3f}"]
+            if keep_audio:
+                af = "areverse" + ("," + _atempo(factor) if factor != 1 else "")
+                args += ["-map", "0:a:0?", "-af", af, *opts.audio_args(), "-ar", "48000", "-ac", "2"]
+            else:
+                args += ["-an"]
+            prog = (lambda f, i=i: on_progress((i + f) / n * 0.95)) if on_progress else None
+            _run([*args, "-t", f"{out_piece:.3f}", part], out_piece, prog, cancel)
+            files.append(part)
+        listfile = os.path.join(tmpdir, "list.txt")
+        with open(listfile, "w", encoding="utf-8") as f:
+            for part in reversed(files):
+                f.write(f"file '{part}'\n")
+        _run(["-f", "concat", "-safe", "0", "-i", listfile, "-c", "copy", *MP4_FLAGS, dst],
+             duration / factor, None, cancel)
+        if on_progress:
+            on_progress(1.0)
+    finally:
+        import shutil
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+GIF_FPS = 15
+
+
+def gif_width(width, height, resolution=0):
+    """GIFs get big fast: the short side is the chosen resolution, at most 480 px."""
+    short = min(width, height) or 360
+    target = min(resolution or 360, 480, short)
+    k = target / short
+    return max(2, int(width * k) // 2 * 2)
+
+
+def to_gif(src, dst, duration, width, on_progress=None, cancel=None):
+    """Convert a video to an animated GIF with its own colour palette (sharp, small)."""
+    vf = (f"fps={GIF_FPS},scale={width}:-2:flags=lanczos,split[a][b];"
+          f"[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3")
+    _run(["-i", src, "-an", "-filter_complex", vf, "-loop", "0", dst], duration, on_progress, cancel)
+
+
+def gif_size(duration, width, height, resolution=0):
+    w = gif_width(width, height, resolution)
+    h = w * height / max(1, width)
+    return w * h * GIF_FPS * duration * 0.4
+
+
+def audio_gain_expr(volume=1.0, fade_in=0.0, fade_out=0.0, duration=0.0, offset=0.0):
+    """FFmpeg volume expression: a level plus fades at the start and the end.
+    offset: where t=0 is in the video (the preview starts mid-way)."""
+    parts = [f"{volume:.3f}"]
+    if fade_in > 0:
+        parts.append(f"min(1,(t+{offset:.3f})/{fade_in:.3f})")
+    if fade_out > 0:
+        parts.append(f"min(1,max(0,({duration:.3f}-(t+{offset:.3f}))/{fade_out:.3f}))")
+    return "*".join(parts)
+
+
+def audio_mix_args(volume, fade_in, fade_out, duration, music=None, music_vol=0.5,
+                   has_audio=True, offset=0.0, music_len=0.0):
+    """(extra inputs, filter_complex) for the sound of the Audio tool. The video's own
+    input is 0; music (looped) is input 1. Output label [aout]."""
+    gain = audio_gain_expr(volume, fade_in, fade_out, duration, offset)
+    inputs, parts = [], []
+    if has_audio:
+        parts.append(f"[0:a]aresample=48000,aformat=channel_layouts=stereo,"
+                     f"volume='{gain}':eval=frame[va]")
+    if music:
+        start = (offset % music_len) if music_len > 0 else 0.0
+        inputs = ["-stream_loop", "-1", "-ss", f"{start:.3f}", "-i", music]
+        mgain = audio_gain_expr(music_vol, fade_in, fade_out, duration, offset)
+        parts.append(f"[1:a]aresample=48000,aformat=channel_layouts=stereo,"
+                     f"volume='{mgain}':eval=frame[ma]")
+    if has_audio and music:
+        parts.append("[va][ma]amix=inputs=2:duration=first:normalize=0[aout]")
+    elif music:
+        parts[-1] = parts[-1].replace("[ma]", "[aout]")
+    elif has_audio:
+        parts[-1] = parts[-1].replace("[va]", "[aout]")
+    else:
+        return inputs, None
+    return inputs, ";".join(parts)
+
+
+def adjust_audio(src, dst, duration, volume=1.0, fade_in=0.0, fade_out=0.0, music=None,
+                 music_vol=0.5, has_audio=True, opts=DEFAULT, on_progress=None, cancel=None):
+    """Change the volume, fade in/out and/or mix in music. The picture is copied as-is
+    when the export settings allow it (Original + High), so this is quick."""
+    music_len = media_duration(music) if music else 0.0
+    inputs, fc = audio_mix_args(volume, fade_in, fade_out, duration, music, music_vol,
+                                has_audio, 0.0, music_len)
+    if opts.lossless_ok:
+        video = ["-c:v", "copy"]
+    else:
+        video = _vf(opts.scale_filter(duration)) + opts.video_args(duration)
+    args = ["-i", src, *inputs, "-map", "0:v:0"]
+    if fc:
+        args += ["-filter_complex", fc, "-map", "[aout]", *opts.audio_args()]
+    else:
+        args += ["-an"]
+    args += [*video, "-t", f"{duration:.3f}", *MP4_FLAGS, dst]
+    _run(args, duration, on_progress, cancel)
+
+
+def overlay_image(src, dst, png, x, y, duration, start=None, end=None, has_audio=True,
+                  opts=DEFAULT, on_progress=None, cancel=None):
+    """Put a transparent picture (rendered text) on the video at x, y, optionally only
+    between start and end."""
+    enable = ""
+    if start is not None and end is not None:
+        enable = f":enable='between(t,{start:.3f},{end:.3f})'"
+    fc = f"[0:v][1:v]overlay={int(x)}:{int(y)}{enable}[v]"
+    scale = opts.scale_filter(duration)
+    if scale:
+        fc += f";[v]{scale}[vs]"
+    out = "[vs]" if scale else "[v]"
+    audio = ["-map", "0:a:0?", *opts.audio_args()] if has_audio else ["-an"]
+    _run(["-i", src, "-loop", "1", "-i", png, "-filter_complex", fc, "-map", out, *audio,
+          *opts.video_args(duration), "-t", f"{duration:.3f}", *MP4_FLAGS, dst],
+         duration, on_progress, cancel)

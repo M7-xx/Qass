@@ -75,16 +75,42 @@ def installed_browsers() -> dict:
     return found
 
 
-def default_browser_key():
-    """The user's default web browser (Windows), as a BROWSERS key, or None."""
+_OTHER_BROWSERS = (("firefox", "Firefox"), ("librewolf", "LibreWolf"), ("waterfox", "Waterfox"),
+                   ("zen", "Zen"), ("floorp", "Floorp"), ("arc", "Arc"), ("thebrowser", "Arc"),
+                   ("yandex", "Yandex"), ("chromium", "Chromium"), ("iexplore", "Internet Explorer"))
+
+
+def _default_prog_id():
     if sys.platform != "win32":
         return None
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell"
                             r"\Associations\UrlAssociations\https\UserChoice") as k:
-            prog = winreg.QueryValueEx(k, "ProgId")[0].lower()
+            return winreg.QueryValueEx(k, "ProgId")[0].lower()
     except OSError:
+        return None
+
+
+def default_browser_info():
+    """(BROWSERS key or None, name) of the browser set as default in Windows.
+    The key is None when that browser can't be used for sharing (e.g. Firefox)."""
+    prog = _default_prog_id()
+    if not prog:
+        return None, None
+    key = default_browser_key()
+    if key:
+        return key, BROWSERS[key][0]
+    for needle, name in _OTHER_BROWSERS:
+        if needle in prog:
+            return None, name
+    return None, prog.split(".")[0].replace("url", "").replace("html", "").strip() or prog
+
+
+def default_browser_key():
+    """The user's default web browser (Windows), as a BROWSERS key, or None."""
+    prog = _default_prog_id()
+    if not prog:
         return None
     for needle, key in (("brave", "brave"), ("chrome", "chrome"), ("msedge", "edge"),
                         ("opera gx", "opera_gx"), ("operagx", "opera_gx"), ("opera", "opera"),

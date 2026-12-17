@@ -48,10 +48,13 @@ def main():
     args = ["main.py", "--name", "Qass", "--noconfirm", "--clean", "--windowed",
             "--icon", os.path.join("assets", "qass.ico"),
             "--add-data", f"{os.path.join('assets', 'qass.ico')}{sep}assets",
+            "--add-data", f"{os.path.join('assets', 'mark.png')}{sep}assets",
+            "--add-data", f"{os.path.join('assets', 'ui')}{sep}{os.path.join('assets', 'ui')}",
             "--version-file", version_file(),
             "--collect-all", "customtkinter", "--collect-all", "imageio_ffmpeg",
             "--collect-all", "tkinterdnd2", "--hidden-import", "sounddevice",
-            "--hidden-import", "PIL._tkinter_finder", "--hidden-import", "PIL.ImageTk"]
+            "--hidden-import", "PIL._tkinter_finder", "--hidden-import", "PIL.ImageTk",
+            "--hidden-import", "arabic_reshaper", "--hidden-import", "bidi", "--hidden-import", "bidi.algorithm"]
     try:
         import _sounddevice_data  # noqa: F401  (Windows: the PortAudio DLL)
         args += ["--collect-all", "_sounddevice_data"]

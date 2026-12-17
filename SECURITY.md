@@ -22,7 +22,7 @@ Only the latest release gets security fixes. Download it from [the releases page
 ## Getting Qass safely
 
 - Download Qass only from [the releases page](https://github.com/M7-xx/Qass/releases) or the Microsoft Store.
-- Every release is built in the open by GitHub Actions from the source in this repository, and lists the SHA-256 of the exe in `Qass.exe.sha256`. To check a download, run this in PowerShell and compare the result:
+- Every release is built in the open by GitHub Actions from the source in this repository, and its notes end with the SHA-256 of the exe. To check a download, run this in PowerShell and compare the result:
 
   ```powershell
   Get-FileHash .\Qass.exe

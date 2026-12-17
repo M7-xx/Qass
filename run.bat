@@ -8,7 +8,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist ".setup_v3" (
+if not exist ".setup_v4" (
   echo Setting up Qass - first run only, this takes a few minutes...
   echo.
   python -m pip install --upgrade pip
@@ -19,6 +19,6 @@ if not exist ".setup_v3" (
     pause
     exit /b 1
   )
-  echo ok> .setup_v3
+  echo ok> .setup_v4
 )
 start "" pythonw main.py
